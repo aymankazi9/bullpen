@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>THE BULLPEN — Ayman Kazi · Full-Stack Engineer + AI/ML Specialist</title>
+<style>
+/* ============================================================
+   THE BULLPEN v2 — retro isometric RPG portfolio
+   New in v2: reactive world, NPC coworkers, procedural audio,
+   market-hours lighting toggle, camera micro-dynamics, intro
+   sequence, footstep dust, blob shadows, HUD tooltips.
+   ============================================================ */
+:root{
+  --bg:      #07090d;
+  --panel:   #10131a;
+  --panel2:  #171b24;
+  --line:    #2b313f;
+  --ink:     #dfe6f2;
+  --dim:     #8b93a7;
+  --green:   #2bff88;
+  --blue:    #35c8ff;
+  --red:     #ff4d5e;
+  --font: "Lucida Console","Courier New",ui-monospace,Menlo,Consolas,monospace;
+}
+*{ margin:0; padding:0; box-sizing:border-box; }
+html,body{ height:100%; overflow:hidden; background:var(--bg); }
+body{
+  font-family:var(--font);
+  color:var(--ink);
+  -webkit-font-smoothing:none;
+  text-transform:uppercase;
+}
+
+/* --- WebGL canvas: low internal res, scaled up chunky --- */
+#scene{
+  position:fixed; inset:0;
+  width:100%; height:100%;
+  display:block;
+  image-rendering:pixelated;
+  image-rendering:crisp-edges;
+}
+
+/* --- subtle CRT overlay --- */
+#crt{
+  position:fixed; inset:0; pointer-events:none; z-index:5;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,.42) 100%);
+  mix-blend-mode:multiply;
+}
+@media (prefers-reduced-motion: no-preference){
+  #crt::after{
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(180deg, transparent 0%, rgba(120,200,255,.03) 50%, transparent 100%);
+    animation:scan 7s linear infinite;
+  }
+  @keyframes scan{ 0%{transform:translateY(-100%);} 100%{transform:translateY(100%);} }
+}
+
+/* --- pixel panel helper --- */
+.px{
+  background:var(--panel);
+  border:2px solid var(--line);
+  box-shadow:0 0 0 2px #05070a, 4px 4px 0 0 rgba(0,0,0,.55);
+}
+
+/* ===================== TOP HUD ===================== */
+#hud-top{
+  position:fixed; top:12px; left:12px; right:12px; z-index:10;
+  display:flex; align-items:flex-start; justify-content:space-between;
+  gap:10px; pointer-events:none; flex-wrap:wrap;
+}
+#badge{ pointer-events:auto; padding:10px 14px; }
+#badge h1{ font-size:14px; letter-spacing:2px; color:var(--green); text-shadow:0 0 8px rgba(43,255,136,.55); }
+#badge p{ font-size:9px; letter-spacing:2px; color:var(--dim); margin-top:4px; }
+#badge .live{ display:inline-block; width:6px; height:6px; background:var(--green); margin-right:6px;
+  animation:blink 1.2s steps(2,end) infinite; vertical-align:1px; }
+#badge #mkt-state{ color:var(--green); }
+body.night #badge #mkt-state{ color:var(--blue); }
+@keyframes blink{ 50%{opacity:.15;} }
+
+#hud-right{ display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none; }
+#nav, #sys{ pointer-events:auto; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.nav-btn{
+  font-family:var(--font); text-transform:uppercase; cursor:pointer;
+  font-size:10px; letter-spacing:1.5px; color:var(--ink);
+  background:var(--panel); border:2px solid var(--line);
+  box-shadow:0 0 0 2px #05070a, 3px 3px 0 0 rgba(0,0,0,.55);
+  padding:9px 12px 8px; transition:transform .06s steps(2,end);
+  position:relative;
+}
+.nav-btn b{ font-weight:normal; margin-right:7px; }
+.nav-btn[data-zone="projects"]   b{ color:var(--green); }
+.nav-btn[data-zone="tech"]       b{ color:var(--blue); }
+.nav-btn[data-zone="experience"] b{ color:var(--green); }
+.nav-btn[data-zone="contact"]    b{ color:var(--blue); }
+.nav-btn:hover{ border-color:var(--green); color:#fff; }
+.nav-btn:active{ transform:translate(2px,2px); box-shadow:0 0 0 2px #05070a, 1px 1px 0 0 rgba(0,0,0,.55); }
+.nav-btn.active{ border-color:var(--green); color:var(--green); }
+.nav-btn:focus-visible, a:focus-visible, #dlg-close:focus-visible{ outline:2px solid var(--blue); outline-offset:2px; }
+#sys .nav-btn{ padding:7px 10px 6px; font-size:9px; }
+
+/* HUD tooltips (hover devices only) */
+@media (hover:hover){
+  .nav-btn[data-tip]::after{
+    content:attr(data-tip);
+    position:absolute; top:calc(100% + 8px); right:0;
+    background:var(--panel2); border:2px solid var(--line);
+    padding:5px 8px; font-size:8px; letter-spacing:1.2px; color:var(--dim);
+    white-space:nowrap; opacity:0; transform:translateY(-3px);
+    transition:opacity .12s, transform .12s; pointer-events:none; z-index:20;
+  }
+  .nav-btn[data-tip]:hover::after{ opacity:1; transform:translateY(0); }
+}
+
+/* ===================== HINT ===================== */
+#hint{
+  position:fixed; left:12px; bottom:12px; z-index:10;
+  padding:8px 12px; font-size:9px; letter-spacing:1.5px; color:var(--dim);
+}
+#hint span{ color:var(--green); }
+@media (pointer:coarse){ #hint{ display:none; } }
+
+/* ===================== TOUCH D-PAD ===================== */
+#dpad{
+  position:fixed; right:14px; bottom:14px; z-index:10;
+  display:none; grid-template-columns:repeat(3,46px); grid-template-rows:repeat(3,46px); gap:5px;
+}
+@media (pointer:coarse){ #dpad{ display:grid; } }
+.dpad-btn{
+  font-family:var(--font); font-size:15px; color:var(--green); cursor:pointer;
+  background:rgba(16,19,26,.9); border:2px solid var(--line);
+  box-shadow:0 0 0 2px #05070a; user-select:none; -webkit-user-select:none; touch-action:none;
+}
+.dpad-btn:active{ background:var(--panel2); border-color:var(--green); }
+#dpad .dpad-btn[data-dir="up"]{ grid-column:2; grid-row:1; }
+#dpad .dpad-btn[data-dir="left"]{ grid-column:1; grid-row:2; }
+#dpad .dpad-btn[data-dir="right"]{ grid-column:3; grid-row:2; }
+#dpad .dpad-btn[data-dir="down"]{ grid-column:2; grid-row:3; }
+
+/* ===================== DIALOGUE BOX ===================== */
+#dialogue{
+  position:fixed; left:50%; bottom:0; z-index:20;
+  width:min(680px, calc(100% - 20px));
+  transform:translate(-50%, 115%);
+  transition:transform .28s cubic-bezier(.2,.9,.25,1);
+  margin-bottom:14px;
+}
+#dialogue.open{ transform:translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce){ #dialogue{ transition:none; } #crt::after{ animation:none; } }
+
+#dlg-head{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:9px 12px; border-bottom:2px solid var(--line); background:var(--panel2);
+}
+#dlg-tag{
+  font-size:9px; letter-spacing:2px; padding:4px 8px;
+  border:2px solid var(--green); color:var(--green);
+}
+#dialogue[data-accent="blue"] #dlg-tag{ border-color:var(--blue); color:var(--blue); }
+#dlg-title{ font-size:11px; letter-spacing:2px; color:#fff; flex:1; margin:0 12px; text-align:left; }
+#dlg-close{
+  font-family:var(--font); font-size:11px; cursor:pointer; color:var(--dim);
+  background:none; border:2px solid var(--line); padding:4px 8px;
+}
+#dlg-close:hover{ color:var(--red); border-color:var(--red); }
+
+#dlg-body{
+  padding:14px 16px 10px; font-size:11px; line-height:1.85; letter-spacing:.8px;
+  min-height:96px; max-height:38vh; overflow-y:auto; text-transform:none;
+}
+#dlg-body .line{ white-space:pre-wrap; }
+#dlg-body .k{ color:var(--green); }
+#dlg-body .b{ color:var(--blue); }
+#dlg-body .d{ color:var(--dim); }
+#dlg-body::-webkit-scrollbar{ width:8px; }
+#dlg-body::-webkit-scrollbar-thumb{ background:var(--line); }
+
+#dlg-links{ display:flex; flex-wrap:wrap; gap:8px; padding:0 16px 12px; }
+#dlg-links a{
+  font-size:9px; letter-spacing:1.5px; text-decoration:none; color:var(--blue);
+  border:2px solid var(--line); padding:6px 10px; background:var(--panel2);
+}
+#dlg-links a:hover{ border-color:var(--blue); color:#fff; }
+
+#dlg-next{
+  position:absolute; right:14px; bottom:10px; color:var(--green); font-size:11px;
+  animation:bobArrow 1s steps(2,end) infinite;
+}
+@keyframes bobArrow{ 50%{ transform:translateY(3px); opacity:.4; } }
+
+/* ===================== ZONE TOAST ===================== */
+#toast{
+  position:fixed; top:74px; left:50%; transform:translate(-50%,-8px); z-index:9;
+  padding:7px 14px; font-size:9px; letter-spacing:2px; color:var(--green);
+  opacity:0; transition:opacity .25s, transform .25s; pointer-events:none;
+}
+#toast.show{ opacity:1; transform:translate(-50%,0); }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<div id="crt"></div>
+
+<!-- ============ HUD ============ -->
+<header id="hud-top">
+  <div id="badge" class="px">
+    <h1><span class="live"></span>THE BULLPEN</h1>
+    <p>Ayman Kazi · Full-Stack Engineer · AI/ML Specialist · Aspiring Quant · <span id="mkt-state">MKT OPEN</span></p>
+  </div>
+  <div id="hud-right">
+    <nav id="nav" aria-label="Fast travel">
+      <button class="nav-btn px" data-zone="projects"   data-tip="Teleport → Trading Desks"><b>[A]</b>Projects</button>
+      <button class="nav-btn px" data-zone="tech"       data-tip="Teleport → Server Room"><b>[B]</b>Tech Stack</button>
+      <button class="nav-btn px" data-zone="experience" data-tip="Teleport → Leaderboard"><b>[C]</b>Experience</button>
+      <button class="nav-btn px" data-zone="contact"    data-tip="Teleport → Breakroom"><b>[D]</b>Contact</button>
+    </nav>
+    <div id="sys">
+      <button id="sys-sound" class="nav-btn px" data-tip="Toggle procedural audio" aria-pressed="true">♪ SND ON</button>
+      <button id="sys-day" class="nav-btn px" data-tip="Toggle market hours lighting">☀ MKT OPEN</button>
+    </div>
+  </div>
+</header>
+
+<div id="hint" class="px"><span>WASD / ARROWS</span> move &nbsp;·&nbsp; step on a glowing pad to interact</div>
+<div id="toast" class="px">ZONE</div>
+
+<!-- Touch controls -->
+<div id="dpad" aria-hidden="true">
+  <button class="dpad-btn" data-dir="up">▲</button>
+  <button class="dpad-btn" data-dir="left">◀</button>
+  <button class="dpad-btn" data-dir="right">▶</button>
+  <button class="dpad-btn" data-dir="down">▼</button>
+</div>
+
+<!-- ============ RPG DIALOGUE ============ -->
+<div id="dialogue" data-accent="green" role="dialog" aria-live="polite">
+  <div id="dlg-frame" class="px">
+    <div id="dlg-head">
+      <span id="dlg-tag">ZONE A</span>
+      <h2 id="dlg-title">TITLE</h2>
+      <button id="dlg-close" aria-label="Close dialogue">X</button>
+    </div>
+    <div id="dlg-body"></div>
+    <div id="dlg-links"></div>
+    <span id="dlg-next">▼</span>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ============================================================================
+   THE BULLPEN v2 — isometric voxel trading floor
+   ----------------------------------------------------------------------------
+   All procedural. Sections:
+     1. Config & palette            8. Interaction pads & labels
+     2. Renderer / camera / light   9. Characters (avatar + NPCs)
+     3. Procedural audio (WebAudio) 10. Particles: dust / steam / bubbles
+     4. Canvas-texture factories    11. Grid movement, collision, bumping
+     5. Floor / walls / ticker      12. Reactive world systems
+     6. Zone A (desks) / B (racks)  13. Dialogue, HUD, day-night, intro
+     7. Zone D (breakroom)          14. Main loop & resize
+   ============================================================================ */
+(function () {
+'use strict';
+
+/* ---------------------------------------------------------------- 1. CONFIG */
+var COLS = 16, ROWS = 12, TILE = 1;
+var RES = 0.5;                                   // internal render scale
+var STEP_MS = 165;                               // player ms per tile
+var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+var C = {
+  bg:       0x07090d,
+  floorA:  '#3a4150', floorB: '#414959', grout: '#262b35', floorSide: 0x1d212a,
+  wall:     0x2a303d,
+  charcoal: 0x23272f, charcoalD: 0x191d25,
+  white:    0xe9ecf2, whiteD: 0xc9ceda,
+  green:    0x2bff88, blue: 0x35c8ff, red: 0xff4d5e,
+  skin:     0xe8b98c, hair: 0x14161c
+};
+
+function gx(col){ return (col - (COLS - 1) / 2) * TILE; }
+function gz(row){ return (row - (ROWS - 1) / 2) * TILE; }
+function dist2(ax, az, bx, bz){ var dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
+function clamp01(v){ return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+/* ------------------------------------------------- 2. RENDERER / CAM / LIGHT */
+var canvas   = document.getElementById('scene');
+var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(C.bg);
+
+var camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
+var CAM_BASE = new THREE.Vector3(45, 45, 45);    // fixed isometric anchor
+camera.position.copy(CAM_BASE);
+camera.lookAt(0, 0, 0);
+
+var ambient = new THREE.AmbientLight(0x9fb0cc, 0.62);
+scene.add(ambient);
+var sun = new THREE.DirectionalLight(0xffffff, 0.95);
+sun.position.set(16, 26, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -15; sun.shadow.camera.right = 15;
+sun.shadow.camera.top  =  15; sun.shadow.camera.bottom = -15;
+sun.shadow.camera.near = 1;   sun.shadow.camera.far = 70;
+scene.add(sun, sun.target);
+
+/* ------------------------------------------ 3. PROCEDURAL AUDIO (Web Audio) */
+var SND = {
+  ready: false, muted: false, ctx: null, master: null, humGain: null,
+  init: function(){
+    if (this.ready) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.5;
+      this.master.connect(this.ctx.destination);
+      // continuous server-room hum: two detuned saws through a low-pass
+      var o1 = this.ctx.createOscillator(), o2 = this.ctx.createOscillator();
+      o1.type = 'sawtooth'; o2.type = 'sawtooth';
+      o1.frequency.value = 55; o2.frequency.value = 57.3;
+      var lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 180;
+      this.humGain = this.ctx.createGain(); this.humGain.gain.value = 0;
+      o1.connect(lp); o2.connect(lp); lp.connect(this.humGain); this.humGain.connect(this.master);
+      o1.start(); o2.start();
+      this.ready = true;
+    } catch (e) { /* audio unavailable — world stays silent */ }
+  },
+  resume: function(){ if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  setMuted: function(m){
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : 0.5;
+  },
+  /* one-shot pitched blip with exponential envelope */
+  blip: function(f0, f1, dur, type, vol, delay){
+    if (!this.ready || this.muted) return;
+    var t = this.ctx.currentTime + (delay || 0);
+    var osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+    osc.type = type || 'square';
+    osc.frequency.setValueAtTime(Math.max(1, f0), t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(this.master);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  },
+  step:     function(){ this.blip(280 + Math.random() * 90, 170, 0.05, 'square', 0.05); },
+  open:     function(){ this.blip(620, 640, 0.07, 'square', 0.07); this.blip(880, 920, 0.09, 'square', 0.06, 0.07); },
+  close:    function(){ this.blip(520, 330, 0.09, 'square', 0.05); },
+  teleport: function(){ this.blip(180, 980, 0.18, 'sawtooth', 0.09); },
+  bump:     function(){ this.blip(120, 65, 0.09, 'square', 0.11); },
+  chime:    function(){ this.blip(520, 780, 0.28, 'triangle', 0.06); },
+  click:    function(){ this.blip(1500, 1200, 0.02, 'square', 0.028); },
+  glug:     function(){
+    this.blip(340, 150, 0.1, 'sine', 0.1);
+    this.blip(300, 130, 0.1, 'sine', 0.09, 0.11);
+    this.blip(380, 170, 0.09, 'sine', 0.08, 0.22);
+  }
+};
+function bootAudio(){ SND.init(); SND.resume(); }
+window.addEventListener('pointerdown', bootAudio);
+window.addEventListener('keydown', bootAudio);
+
+/* ---------------------------------------------- 4. CANVAS-TEXTURE FACTORIES */
+function pixelTex(canvasEl){
+  var t = new THREE.CanvasTexture(canvasEl);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  return t;
+}
+
+function makeFloorTexture(){
+  var px = 8, cv = document.createElement('canvas');
+  cv.width = COLS * px; cv.height = ROWS * px;
+  var g = cv.getContext('2d');
+  for (var r = 0; r < ROWS; r++){
+    for (var c = 0; c < COLS; c++){
+      g.fillStyle = ((r + c) & 1) ? C.floorA : C.floorB;
+      g.fillRect(c * px, r * px, px, px);
+      g.fillStyle = C.grout;
+      g.fillRect(c * px, r * px, px, 1);
+      g.fillRect(c * px, r * px, 1, px);
+      g.fillStyle = 'rgba(255,255,255,.05)';
+      g.fillRect(c * px + 2, r * px + 2, 1, 1);
+    }
+  }
+  return pixelTex(cv);
+}
+
+/* Live candlestick chart. "Hot" mode (trader nearby) adds a flashing
+   LIVE banner and is ticked faster by the desk proximity system. */
+function makeChart(){
+  var W = 128, H = 80, N = 14;
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var g  = cv.getContext('2d');
+  var candles = [], price = 96 + Math.random() * 30, i, o, cl;
+  var hot = false, flash = false;
+  for (i = 0; i < N; i++){
+    o = price; price += (Math.random() - 0.48) * 9; cl = price;
+    candles.push({ o: o, c: cl, h: Math.max(o, cl) + Math.random() * 4, l: Math.min(o, cl) - Math.random() * 4 });
+  }
+  function draw(){
+    g.fillStyle = '#04070b'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(90,110,140,.16)'; g.lineWidth = 1;
+    for (var y = 12; y < H; y += 16){ g.beginPath(); g.moveTo(0, y + .5); g.lineTo(W, y + .5); g.stroke(); }
+    var min = Infinity, max = -Infinity, k;
+    for (k = 0; k < N; k++){ min = Math.min(min, candles[k].l); max = Math.max(max, candles[k].h); }
+    var span = Math.max(6, max - min);
+    function Y(v){ return H - 8 - ((v - min) / span) * (H - 16); }
+    var cw = 6, gap = 3;
+    for (k = 0; k < N; k++){
+      var cd = candles[k], x = 4 + k * (cw + gap), up = cd.c >= cd.o;
+      g.fillStyle = up ? '#2bff88' : '#ff4d5e';
+      g.fillRect(x + 2, Math.round(Y(cd.h)), 2, Math.max(1, Math.round(Y(cd.l) - Y(cd.h))));
+      var top = Y(Math.max(cd.o, cd.c)), bot = Y(Math.min(cd.o, cd.c));
+      g.fillRect(x, Math.round(top), cw, Math.max(2, Math.round(bot - top)));
+    }
+    var last = candles[N - 1];
+    g.fillStyle = last.c >= last.o ? '#2bff88' : '#ff4d5e';
+    g.fillRect(0, Math.round(Y(last.c)), W, 1);
+    if (hot){                                    // trader-detected banner
+      g.fillStyle = flash ? '#ff4d5e' : '#2bff88';
+      g.fillRect(0, 0, W, 12);
+      g.fillStyle = '#04070b';
+      g.font = 'bold 9px monospace';
+      g.fillText('▲ LIVE FEED ▲', 22, 10);
+    } else {
+      g.font = 'bold 9px monospace';
+      g.fillText((last.c >= last.o ? '▲' : '▼') + last.c.toFixed(1), 4, 10);
+    }
+  }
+  draw();
+  var tex = pixelTex(cv);
+  return {
+    tex: tex,
+    tick: function(){
+      var lastC = candles[N - 1].c, o2 = lastC, p2 = lastC + (Math.random() - 0.48) * (hot ? 13 : 9);
+      candles.shift();
+      candles.push({ o: o2, c: p2, h: Math.max(o2, p2) + Math.random() * 4, l: Math.min(o2, p2) - Math.random() * 4 });
+      flash = !flash;
+      draw(); tex.needsUpdate = true;
+    },
+    setHot: function(h){
+      if (h === hot) return;
+      hot = h; draw(); tex.needsUpdate = true;
+    }
+  };
+}
+
+var TICKER_MSG = '▲ 2026 B.S. COMPUTER SCIENCE ✦ 2025 SWE @ NOCTURNE ' +
+                 '✦ 1ST PLACE FINTECH HACKATHON ✦ EXP +9999 ✦ ';
+function makeTicker(){
+  var W = 1024, H = 72;
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var g  = cv.getContext('2d');
+  g.font = 'bold 44px "Courier New", monospace';
+  var tw = Math.ceil(g.measureText(TICKER_MSG).width);
+  var tex = pixelTex(cv), x = 0;
+  return {
+    tex: tex,
+    update: function(dt){
+      x -= dt * 90; if (x < -tw) x += tw;
+      g.fillStyle = '#03060a'; g.fillRect(0, 0, W, H);
+      g.font = 'bold 44px "Courier New", monospace';
+      g.textBaseline = 'middle';
+      g.shadowColor = '#2bff88'; g.shadowBlur = 10;
+      g.fillStyle = '#2bff88';
+      g.fillText(TICKER_MSG, Math.round(x), H / 2 + 2);
+      g.fillText(TICKER_MSG, Math.round(x + tw), H / 2 + 2);
+      g.shadowBlur = 0;
+      tex.needsUpdate = true;
+    }
+  };
+}
+
+function makeLabelTexture(text, color){
+  var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  var g = cv.getContext('2d');
+  g.clearRect(0, 0, 256, 64);
+  g.font = 'bold 30px "Courier New", monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = color;
+  g.fillText(text, 128, 34);
+  return pixelTex(cv);
+}
+
+/* ------------------------------------------------ 5. FLOOR / WALLS / TICKER */
+var solids = {};
+function block(col, row){ solids[col + ',' + row] = true; }
+function blockRect(c0, r0, c1, r1){
+  for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) block(c, r);
+}
+function isSolid(col, row){
+  if (col < 0 || row < 0 || col >= COLS || row >= ROWS) return true;
+  return !!solids[col + ',' + row];
+}
+
+var matWhite    = new THREE.MeshLambertMaterial({ color: C.white });
+var matWhiteD   = new THREE.MeshLambertMaterial({ color: C.whiteD });
+var matCharcoal = new THREE.MeshLambertMaterial({ color: C.charcoal });
+var matDark     = new THREE.MeshLambertMaterial({ color: C.charcoalD });
+
+function box(w, h, d, mat, x, y, z, parent){
+  var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true;
+  (parent || scene).add(m);
+  return m;
+}
+
+/* Intro registry: props scale-pop in with a diagonal stagger. */
+var introProps = [];
+function registerProp(obj){ introProps.push({ obj: obj, delay: 0, t: 0 }); }
+
+var floorMesh = (function buildFloor(){
+  var top   = new THREE.MeshLambertMaterial({ map: makeFloorTexture() });
+  var side  = new THREE.MeshLambertMaterial({ color: C.floorSide });
+  var floor = new THREE.Mesh(
+    new THREE.BoxGeometry(COLS * TILE, 0.6, ROWS * TILE),
+    [side, side, top, side, side, side]
+  );
+  floor.position.y = -0.3;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  return floor;
+})();
+
+/* Walls + leaderboard live in one group so the intro can raise them together. */
+var wallRoot = new THREE.Group();
+scene.add(wallRoot);
+var ticker = makeTicker();
+(function buildWalls(){
+  var wallMat = new THREE.MeshLambertMaterial({ color: C.wall });
+  box(COLS + 0.8, 3.4, 0.4, wallMat, 0, 1.7, -ROWS / 2 - 0.2, wallRoot);
+  box(0.4, 3.4, ROWS + 0.8, wallMat, -COLS / 2 - 0.2, 1.7, 0, wallRoot);
+  box(COLS + 0.8, 0.22, 0.5, matDark, 0, 3.5, -ROWS / 2 - 0.2, wallRoot);
+  box(0.5, 0.22, ROWS + 0.8, matDark, -COLS / 2 - 0.2, 3.5, 0, wallRoot);
+  for (var i = 0; i < 2; i++){
+    box(0.1, 0.9, 1.2, matDark, -COLS / 2 + 0.06, 2.1, -2.5 + i * 5, wallRoot);
+    box(0.06, 0.7, 1.0, new THREE.MeshBasicMaterial({ color: 0x0a1420 }), -COLS / 2 + 0.12, 2.1, -2.5 + i * 5, wallRoot);
+  }
+  // Zone C — leaderboard ticker
+  var zWall = -ROWS / 2;
+  box(7.2, 1.5, 0.22, matDark, 0, 2.25, zWall + 0.12, wallRoot);
+  var screen = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 1.1),
+    new THREE.MeshBasicMaterial({ map: ticker.tex }));
+  screen.position.set(0, 2.25, zWall + 0.24);
+  wallRoot.add(screen);
+  box(2.6, 0.36, 0.16, matCharcoal, 0, 1.28, zWall + 0.1, wallRoot);
+  var cap = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.26),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('LEADERBOARD', '#35c8ff'), transparent: true }));
+  cap.position.set(0, 1.28, zWall + 0.19);
+  wallRoot.add(cap);
+})();
+
+/* ---------------------------------------------------- 6. ZONE A / ZONE B */
+var charts = [makeChart(), makeChart(), makeChart(), makeChart()];
+var desks = [];                                  // proximity registry for reactions
+
+function buildDesk(col, row, chartA, chartB){
+  var g = new THREE.Group();
+  g.position.set(gx(col) + 0.5, 0, gz(row) + 0.5);
+  box(1.9, 0.14, 1.9, matWhite, 0, 0.78, 0, g);
+  var lx = 0.75, lz = 0.75;
+  box(0.14, 0.72, 0.14, matCharcoal, -lx, 0.36, -lz, g);
+  box(0.14, 0.72, 0.14, matCharcoal,  lx, 0.36, -lz, g);
+  box(0.14, 0.72, 0.14, matCharcoal, -lx, 0.36,  lz, g);
+  box(0.14, 0.72, 0.14, matCharcoal,  lx, 0.36,  lz, g);
+  box(0.5, 0.06, 1.7, matWhiteD, -0.6, 0.88, 0, g);
+  var deskCharts = [chartA, chartB];
+  deskCharts.forEach(function(chart, i){
+    var zOff = i === 0 ? -0.48 : 0.48;
+    box(0.1, 0.3, 0.34, matCharcoal, -0.42, 1.0, zOff, g);
+    box(0.14, 0.62, 0.92, matDark,   -0.35, 1.42, zOff, g);
+    var scr = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.52),
+      new THREE.MeshBasicMaterial({ map: chart.tex }));
+    scr.rotation.y = Math.PI / 2;
+    scr.position.set(-0.26, 1.42, zOff);
+    g.add(scr);
+    box(0.5, 0.05, 0.34, matWhiteD, 0.25, 0.88, zOff, g);
+  });
+  scene.add(g);
+  registerProp(g);
+  desks.push({ x: g.position.x, z: g.position.z, charts: deskCharts, hotAccum: 0, hot: false });
+}
+buildDesk(1, 3, charts[0], charts[1]);  blockRect(1, 3, 2, 4);
+buildDesk(1, 6, charts[2], charts[3]);  blockRect(1, 6, 2, 7);
+[[3, 3], [3, 7]].forEach(function(p){
+  var g = new THREE.Group(); g.position.set(gx(p[0]), 0, gz(p[1]));
+  box(0.55, 0.1, 0.55, matCharcoal, 0, 0.42, 0, g);
+  box(0.1, 0.55, 0.55, matCharcoal, 0.28, 0.72, 0, g);
+  box(0.1, 0.34, 0.1, matDark, 0, 0.2, 0, g);
+  scene.add(g); registerProp(g); block(p[0], p[1]);
+});
+
+/* Zone B — server racks. LEDs blink on idle phases and switch to a
+   position-tracking ripple when the avatar walks nearby. */
+var leds = [];
+var ledOnG = new THREE.MeshBasicMaterial({ color: C.green });
+var ledOnB = new THREE.MeshBasicMaterial({ color: C.blue });
+var ledOff = new THREE.MeshBasicMaterial({ color: 0x0d1118 });
+var SERVER_CENTER = { x: gx(12.5), z: gz(2) };
+
+function buildServer(col, row){
+  var g = new THREE.Group();
+  g.position.set(gx(col), 0, gz(row));
+  box(0.82, 2.3, 0.82, matDark, 0, 1.15, 0, g);
+  box(0.86, 0.1, 0.86, matCharcoal, 0, 2.32, 0, g);
+  for (var s = 0; s < 5; s++)
+    box(0.7, 0.03, 0.02, matCharcoal, 0, 0.5 + s * 0.4, 0.42, g);
+  for (var i = 0; i < 6; i++){
+    var led = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.05), ledOff);
+    led.position.set(-0.24 + (i % 3) * 0.24, 0.72 + Math.floor(i / 3) * 1.0, 0.43);
+    g.add(led);
+    leds.push({ mesh: led, on: (i % 2 ? ledOnB : ledOnG),
+                phase: Math.random() * 10, speed: 2 + Math.random() * 6,
+                wx: g.position.x + led.position.x, wz: g.position.z + led.position.z });
+  }
+  scene.add(g); registerProp(g); block(col, row);
+}
+[11, 12, 13, 14].forEach(function(c){ buildServer(c, 1); buildServer(c, 3); });
+
+/* ------------------------------------------------------- 7. ZONE D BREAKROOM */
+var coolerBubbles = [], COOLER = { x: gx(14), z: gz(8), cooldown: 0, active: 0 };
+var COFFEE = { x: gx(11), z: gz(8), steamAccum: 0 };
+
+(function buildBreakroom(){
+  var rug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.4),
+    new THREE.MeshLambertMaterial({ color: 0x2c3240 }));
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(gx(12), 0.012, gz(9));
+  rug.receiveShadow = true;
+  scene.add(rug); registerProp(rug);
+
+  var g = new THREE.Group(); g.position.set(gx(13), 0, gz(10));
+  box(2.7, 0.42, 0.9, matWhite, 0, 0.30, 0, g);
+  box(2.7, 0.62, 0.22, matWhite, 0, 0.72, 0.36, g);
+  box(0.24, 0.62, 0.9, matWhiteD, -1.24, 0.55, 0, g);
+  box(0.24, 0.62, 0.9, matWhiteD,  1.24, 0.55, 0, g);
+  box(0.5, 0.12, 0.5, new THREE.MeshLambertMaterial({ color: C.blue }), -0.5, 0.57, 0, g);
+  scene.add(g); registerProp(g); blockRect(12, 10, 14, 10);
+
+  // water cooler — bubbles rise in the jug when someone stops by
+  var wc = new THREE.Group(); wc.position.set(COOLER.x, 0, COOLER.z);
+  box(0.42, 1.0, 0.42, matWhite, 0, 0.5, 0, wc);
+  box(0.1, 0.06, 0.1, new THREE.MeshBasicMaterial({ color: C.blue }), 0, 0.86, 0.22, wc);
+  var jug = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.34),
+    new THREE.MeshLambertMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.65 }));
+  jug.position.set(0, 1.24, 0); jug.castShadow = true; wc.add(jug);
+  box(0.26, 0.28, 0.26, new THREE.MeshLambertMaterial({ color: 0x35c8ff }), 0, 1.16, 0, wc);
+  for (var b = 0; b < 3; b++){
+    var bub = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xbfeaff }));
+    bub.position.set(-0.06 + b * 0.06, 1.06, 0.02 * b);
+    bub.visible = false;
+    wc.add(bub);
+    coolerBubbles.push({ mesh: bub, seed: b * 0.33 });
+  }
+  scene.add(wc); registerProp(wc); block(14, 8);
+
+  // coffee machine
+  var cm = new THREE.Group(); cm.position.set(COFFEE.x, 0, COFFEE.z);
+  box(0.7, 0.8, 0.7, matWhiteD, 0, 0.4, 0, cm);
+  box(0.5, 0.6, 0.46, matCharcoal, 0, 1.1, 0, cm);
+  box(0.08, 0.08, 0.04, new THREE.MeshBasicMaterial({ color: C.green }), 0.12, 1.24, 0.24, cm);
+  box(0.14, 0.12, 0.14, matWhite, 0, 0.9, 0.14, cm);
+  scene.add(cm); registerProp(cm); block(11, 8);
+
+  // pixel plant
+  var pl = new THREE.Group(); pl.position.set(gx(9), 0, gz(10));
+  box(0.34, 0.3, 0.34, matCharcoal, 0, 0.15, 0, pl);
+  var leaf = new THREE.MeshLambertMaterial({ color: 0x27c968 });
+  box(0.16, 0.5, 0.16, leaf, 0, 0.55, 0, pl);
+  box(0.42, 0.16, 0.16, leaf, 0, 0.66, 0, pl);
+  box(0.16, 0.16, 0.42, leaf, 0, 0.5, 0, pl);
+  scene.add(pl); registerProp(pl); block(9, 10);
+})();
+
+/* --------------------------------------- 8. INTERACTION PADS & FLOOR LABELS */
+var ZONES = {
+  projects: {
+    tag: 'ZONE A', accent: 'green', color: C.green, tile: [4, 5],
+    title: 'THE TRADING DESKS — PROJECTS',
+    lines: [
+      '▸ <span class="k">HIGH-FREQUENCY ARBITRAGE BOT</span>',
+      '  Node.js · WebSockets · Redis. Sub-millisecond order routing across',
+      '  3 exchanges. Optimized database indexing — query latency <span class="k">−40%</span>.',
+      '',
+      '▸ <span class="k">TERMINAL-GRADE MARKET DASHBOARD</span>',
+      '  React · TypeScript · Three.js. Streams <span class="b">5,000 ticks/sec</span> into',
+      '  GPU-drawn candlesticks. You are standing in the demo.',
+      '',
+      '▸ <span class="k">MONTE-CARLO RISK ENGINE</span>',
+      '  Python · FastAPI · PostgreSQL. Portfolio VaR API, p99 <span class="b">&lt;120 ms</span>.',
+      '',
+      '▸ <span class="k">LOCAL RAG ENGINE</span>',
+      '  Python · FAISS · Ollama. Without LangChain; implementing document parsing,',
+      '  configurable chunking, embedding generation, vector indexing, and retrieval.'
+    ],
+    links: [
+      ['GITHUB: ARB-BOT', '#'],
+      ['GITHUB: DASHBOARD', '#'],
+      ['GITHUB: RISK-ENGINE', '#'],
+      ['GITHUB: RAG ENGINE', '#']
+    ]
+  },
+  tech: {
+    tag: 'ZONE B', accent: 'blue', color: C.blue, tile: [12, 5],
+    title: 'THE SERVER ROOM — TECH STACK',
+    lines: [
+      '<span class="b">FRONTEND</span>       React · TypeScript · Three.js',
+      '<span class="b">BACKEND</span>        Node.js · Python · PostgreSQL',
+      '<span class="b">INFRASTRUCTURE</span> AWS · Docker · CI/CD',
+      '',
+      '<span class="d">All racks nominal. Uptime 99.98%. LEDs are decorative</span>',
+      '<span class="d">but the skills are load-bearing.</span>'
+    ],
+    links: [['FULL SKILL MATRIX', '#']]
+  },
+  experience: {
+    tag: 'ZONE C', accent: 'green', color: C.green, tile: [7, 1],
+    title: 'THE LEADERBOARD — EXPERIENCE',
+    lines: [
+      '<span class="k">2026</span>  B.S. Computer Science — University of California, Irvine',
+      '<span class="k">2025</span>  SWE @ <span class="b">Nocturne</span> — shipped a fullstack',
+      '      solution for university students.',
+      '<span class="k">2024</span>  1st Place — Campus FinTech Hackathon.'
+    ],
+    links: [['FULL RESUME', '#']]
+  },
+  contact: {
+    tag: 'ZONE D', accent: 'blue', color: C.blue, tile: [12, 9],
+    title: 'THE BREAKROOM — ABOUT & CONTACT',
+    lines: [
+      'Hi — I\'m <span class="k">Ayman Kazi</span>, a full-stack engineer who builds',
+      'fast, reliable systems where finance and AI meets the web.',
+      '',
+      'Off the clock: trading, chess, and over-engineering',
+      'coffee. The cooler is always on — say hello.'
+    ],
+    links: [
+      ['EMAIL', 'mailto:akazi3211@gmail.com'],
+      ['LINKEDIN', 'https://www.linkedin.com/in/akazi3211'],
+      ['GITHUB', 'https://github.com/aymankazi9'],
+      ['RESUME (PDF)', '#']
+    ]
+  }
+};
+
+var padPulse = [];
+function buildPad(zone){
+  var x = gx(zone.tile[0]), z = gz(zone.tile[1]);
+  var mat = new THREE.MeshBasicMaterial({ color: zone.color, transparent: true, opacity: 0.9 });
+  var g = new THREE.Group(); g.position.set(x, 0, z);
+  var t = 0.08, L = 0.86, y = 0.035;
+  [[0, -L / 2 + t / 2, L, t], [0, L / 2 - t / 2, L, t],
+   [-L / 2 + t / 2, 0, t, L], [L / 2 - t / 2, 0, t, L]].forEach(function(b){
+    var bar = new THREE.Mesh(new THREE.BoxGeometry(b[2], 0.05, b[3]), mat);
+    bar.position.set(b[0], y, b[1]);
+    g.add(bar);
+  });
+  var fill = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.68),
+    new THREE.MeshBasicMaterial({ color: zone.color, transparent: true, opacity: 0.14 }));
+  fill.rotation.x = -Math.PI / 2; fill.position.y = 0.03;
+  g.add(fill);
+  var gem = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16),
+    new THREE.MeshBasicMaterial({ color: zone.color }));
+  gem.position.y = 1.1; gem.rotation.y = Math.PI / 4;
+  g.add(gem);
+  scene.add(g); registerProp(g);
+  padPulse.push({ mat: mat, fill: fill.material, gem: gem, seed: Math.random() * 6 });
+}
+Object.keys(ZONES).forEach(function(k){ buildPad(ZONES[k]); });
+
+[['PROJECTS', '#2bff88', 4, 6.6], ['TECH STACK', '#35c8ff', 12, 6.4],
+ ['EXPERIENCE', '#2bff88', 7, 2.4], ['CONTACT', '#35c8ff', 12, 8.05]].forEach(function(l){
+  var m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.58),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture(l[0], l[1]), transparent: true, opacity: 0.85 }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(gx(l[2]), 0.02, gz(0) + l[3] - 0.5);
+  scene.add(m); registerProp(m);
+});
+
+/* --------------------------------------------- 9. CHARACTERS (avatar + NPCs) */
+function makeCharacter(opts){
+  var suit  = new THREE.MeshLambertMaterial({ color: opts.suit });
+  var shirt = new THREE.MeshLambertMaterial({ color: 0xf4f6fb });
+  var tie   = new THREE.MeshLambertMaterial({ color: opts.tie });
+  var skin  = new THREE.MeshLambertMaterial({ color: opts.skin });
+  var hair  = new THREE.MeshLambertMaterial({ color: opts.hair });
+  var g = new THREE.Group();
+  var legL = box(0.15, 0.3, 0.17, suit, -0.1, 0, 0, g);
+  var legR = box(0.15, 0.3, 0.17, suit,  0.1, 0, 0, g);
+  legL.geometry.translate(0, -0.15, 0); legL.position.y = 0.3;
+  legR.geometry.translate(0, -0.15, 0); legR.position.y = 0.3;
+  box(0.44, 0.44, 0.26, suit, 0, 0.52, 0, g);
+  box(0.16, 0.34, 0.03, shirt, 0, 0.55, 0.135, g);
+  box(0.06, 0.2, 0.035, tie, 0, 0.55, 0.14, g);
+  box(0.11, 0.36, 0.2, suit, -0.28, 0.55, 0, g);
+  box(0.11, 0.36, 0.2, suit,  0.28, 0.55, 0, g);
+  box(0.34, 0.3, 0.32, skin, 0, 0.9, 0, g);
+  box(0.36, 0.1, 0.34, hair, 0, 1.06, 0, g);
+  box(0.36, 0.08, 0.1, hair, 0, 1.0, -0.13, g);
+  var eye = new THREE.MeshBasicMaterial({ color: 0x14161c });
+  box(0.05, 0.05, 0.02, eye, -0.08, 0.92, 0.165, g);
+  box(0.05, 0.05, 0.02, eye,  0.08, 0.92, 0.165, g);
+  // soft blob shadow (kept out of the group so it ignores the hop)
+  var blob = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.y = 0.05;
+  blob.renderOrder = 2;
+  scene.add(g); scene.add(blob);
+  return { group: g, legL: legL, legR: legR, blob: blob };
+}
+
+/* Shared per-frame motion: tile lerp, hop, leg swing, facing, shadow blob. */
+function updateCharMotion(ent, dt){
+  if (ent.moving){
+    ent.t += (dt * 1000) / ent.stepMs;
+    ent.walkT += dt * 14;
+    if (ent.t >= 1){
+      ent.t = 1; ent.moving = false;
+      ent.group.position.copy(ent.to);
+      ent.legL.rotation.x = ent.legR.rotation.x = 0;
+      if (ent.onArrive) ent.onArrive();
+    } else {
+      var k = ent.t < 0.5 ? 2 * ent.t * ent.t : 1 - Math.pow(-2 * ent.t + 2, 2) / 2;
+      ent.group.position.lerpVectors(ent.from, ent.to, k);
+      ent.group.position.y = Math.abs(Math.sin(ent.t * Math.PI)) * ent.hop;
+      ent.legL.rotation.x =  Math.sin(ent.walkT) * 0.7;
+      ent.legR.rotation.x = -Math.sin(ent.walkT) * 0.7;
+    }
+  }
+  var dr = ent.facing - ent.group.rotation.y;
+  while (dr >  Math.PI) dr -= Math.PI * 2;
+  while (dr < -Math.PI) dr += Math.PI * 2;
+  ent.group.rotation.y += dr * Math.min(1, dt * 18);
+  // blob shadow follows on the floor, shrinking/fading with the hop
+  var h = ent.group.position.y;
+  ent.blob.position.x = ent.group.position.x;
+  ent.blob.position.z = ent.group.position.z;
+  var bs = Math.max(0.55, 1 - h * 2.2) * ent.group.scale.x;
+  ent.blob.scale.set(bs, bs, bs);
+  ent.blob.material.opacity = 0.32 * clamp01(1 - h * 3) * (ent.group.visible ? 1 : 0);
+}
+
+function startStep(ent, nc, nr){
+  ent.from.set(gx(ent.col), 0, gz(ent.row));
+  ent.to.set(gx(nc), 0, gz(nr));
+  ent.col = nc; ent.row = nr;
+  ent.moving = true; ent.t = 0;
+}
+
+/* ---- the player ---- */
+var avatarChar = makeCharacter({ suit: C.charcoal, tie: C.green, skin: C.skin, hair: C.hair });
+var AV = {
+  col: 7, row: 6, moving: false, t: 0,
+  from: new THREE.Vector3(), to: new THREE.Vector3(),
+  facing: 0, walkT: 0, pop: 0, stepMs: STEP_MS, hop: 0.09,
+  group: avatarChar.group, legL: avatarChar.legL, legR: avatarChar.legR, blob: avatarChar.blob,
+  onArrive: onPlayerArrive
+};
+AV.group.position.set(gx(AV.col), 0, gz(AV.row));
+
+/* ---- NPC coworkers: patrol loops, pauses, speech bubbles ---- */
+var NPC_LINES = [
+  'MARKETS ARE BRUTAL TODAY.',
+  'HAVE YOU SEEN THE VIX?!',
+  'COFFEE FIRST. ALPHA LATER.',
+  'SHIP IT BEFORE THE BELL.',
+  'MY MODEL SAYS BUY. MY GUT SAYS NAP.',
+  'THE SERVERS HUM A LULLABY.'
+];
+
+function makeSpeechBubble(){
+  var cv = document.createElement('canvas'); cv.width = 176; cv.height = 80;
+  var g = cv.getContext('2d');
+  var tex = pixelTex(cv);
+  var sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sprite.scale.set(1.7, 0.77, 1);
+  sprite.renderOrder = 10;
+  sprite.visible = false;
+  function draw(text){
+    g.clearRect(0, 0, 176, 80);
+    g.fillStyle = '#14161c'; g.fillRect(4, 2, 168, 56);          // border
+    g.fillStyle = '#f4f6fb'; g.fillRect(7, 5, 162, 50);          // bubble
+    g.fillStyle = '#14161c';
+    g.beginPath(); g.moveTo(80, 56); g.lineTo(96, 56); g.lineTo(88, 70); g.fill();  // tail
+    g.fillStyle = '#eef1f8';
+    g.beginPath(); g.moveTo(83, 55); g.lineTo(93, 55); g.lineTo(88, 65); g.fill();
+    g.fillStyle = '#14161c';
+    var size = text.length > 20 ? 12 : 15;
+    g.font = 'bold ' + size + 'px "Courier New", monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    // wrap onto two lines if needed
+    if (g.measureText(text).width > 152){
+      var words = text.split(' '), l1 = '', l2 = '';
+      words.forEach(function(w){
+        if (g.measureText(l1 + w).width < 140 && !l2) l1 += w + ' ';
+        else l2 += w + ' ';
+      });
+      g.fillText(l1.trim(), 88, 20); g.fillText(l2.trim(), 88, 40);
+    } else {
+      g.fillText(text, 88, 30);
+    }
+    tex.needsUpdate = true;
+  }
+  return { sprite: sprite, draw: draw, timer: 0 };
+}
+
+var npcs = [];
+function makeNPC(cfg){
+  var ch = makeCharacter(cfg.look);
+  var bubble = makeSpeechBubble();
+  scene.add(bubble.sprite);
+  var ent = {
+    col: cfg.start[0], row: cfg.start[1],
+    moving: false, t: 0,
+    from: new THREE.Vector3(), to: new THREE.Vector3(),
+    facing: 0, walkT: 0, stepMs: 215, hop: 0.06,
+    group: ch.group, legL: ch.legL, legR: ch.legR, blob: ch.blob,
+    route: cfg.route, wi: 0, pause: 0.5 + Math.random(),
+    bubble: bubble, onArrive: null
+  };
+  ent.group.position.set(gx(ent.col), 0, gz(ent.row));
+  npcs.push(ent);
+  return ent;
+}
+makeNPC({
+  look: { suit: 0x2e3340, tie: C.blue, skin: 0xd9a06b, hair: 0x5a3d24 },
+  start: [7, 2],
+  route: [[5, 2], [9, 2], [9, 4], [5, 4]]
+});
+makeNPC({
+  look: { suit: 0x39404f, tie: 0xffc14d, skin: 0xc9915f, hair: 0x14161c },
+  start: [8, 9],
+  route: [[6, 9], [10, 9]]
+});
+
+function npcSay(ent, text){
+  ent.bubble.draw(text.toUpperCase());
+  ent.bubble.sprite.visible = true;
+  ent.bubble.timer = 2.6;
+}
+
+function tileOccupiedBy(c, r, self){
+  if (self !== AV && AV.col === c && AV.row === r) return AV;
+  for (var i = 0; i < npcs.length; i++){
+    var n = npcs[i];
+    if (n !== self && n.col === c && n.row === r) return n;
+  }
+  return null;
+}
+
+/* NPC brain: walk the patrol loop, pause at waypoints, yield to bodies. */
+function updateNPC(ent, dt){
+  ent.bubble.sprite.position.set(ent.group.position.x, ent.group.position.y + 1.75, ent.group.position.z);
+  if (ent.bubble.timer > 0){
+    ent.bubble.timer -= dt;
+    if (ent.bubble.timer <= 0) ent.bubble.sprite.visible = false;
+  }
+  if (ent.moving) return;
+  if (ent.pause > 0){ ent.pause -= dt; return; }
+  var wp = ent.route[ent.wi];
+  if (ent.col === wp[0] && ent.row === wp[1]){
+    ent.wi = (ent.wi + 1) % ent.route.length;
+    ent.pause = 0.6 + Math.random() * 1.4;
+    return;
+  }
+  var dc = wp[0] - ent.col, drow = wp[1] - ent.row;
+  // axis-priority step toward the waypoint, with a fallback axis
+  var tries = Math.abs(dc) >= Math.abs(drow)
+    ? [[Math.sign(dc), 0], [0, Math.sign(drow)]]
+    : [[0, Math.sign(drow)], [Math.sign(dc), 0]];
+  for (var i = 0; i < tries.length; i++){
+    var s = tries[i];
+    if (s[0] === 0 && s[1] === 0) continue;
+    var nc = ent.col + s[0], nr = ent.row + s[1];
+    if (isSolid(nc, nr) || tileOccupiedBy(nc, nr, ent)) continue;
+    ent.facing = s[0] === 1 ? Math.PI / 2 : s[0] === -1 ? -Math.PI / 2 : s[1] === 1 ? 0 : Math.PI;
+    startStep(ent, nc, nr);
+    return;
+  }
+  ent.pause = 0.4;                                // path blocked — wait it out
+}
+
+/* --------------------------------- 10. PARTICLES: dust / steam / bubbles */
+var PUFF_MAX = 24, puffs = [], puffPool = [];
+(function initPuffs(){
+  for (var i = 0; i < PUFF_MAX; i++){
+    var m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.09),
+      new THREE.MeshBasicMaterial({ color: 0xaab3c4, transparent: true, opacity: 0 }));
+    m.visible = false;
+    scene.add(m);
+    puffPool.push(m);
+  }
+})();
+function spawnPuff(x, y, z, color, rise, life, size){
+  var m = puffPool.pop();
+  if (!m) return;
+  m.visible = true;
+  m.material.color.setHex(color);
+  m.position.set(x + (Math.random() - 0.5) * 0.24, y, z + (Math.random() - 0.5) * 0.24);
+  m.scale.setScalar(size);
+  puffs.push({ mesh: m, t: 0, life: life, rise: rise });
+}
+function updatePuffs(dt){
+  for (var i = puffs.length - 1; i >= 0; i--){
+    var p = puffs[i];
+    p.t += dt;
+    var k = p.t / p.life;
+    if (k >= 1){
+      p.mesh.visible = false;
+      puffPool.push(p.mesh);
+      puffs.splice(i, 1);
+      continue;
+    }
+    p.mesh.position.y += p.rise * dt;
+    p.mesh.material.opacity = 0.55 * (1 - k);
+    p.mesh.scale.setScalar(p.mesh.scale.x * (1 - dt * 0.6));
+  }
+}
+
+/* -------------------------------- 11. MOVEMENT / COLLISION / BUMP DIALOGUE */
+var DIRS = {
+  up:    { dc: 0, dr: -1, rot: Math.PI },
+  down:  { dc: 0, dr:  1, rot: 0 },
+  left:  { dc: -1, dr: 0, rot: -Math.PI / 2 },
+  right: { dc: 1,  dr: 0, rot:  Math.PI / 2 }
+};
+var KEYMAP = {
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
+};
+var held = {}, heldOrder = [];
+var introDone = false;
+
+function tryStep(dir){
+  if (!introDone) return;
+  var d = DIRS[dir];
+  AV.facing = d.rot;
+  var nc = AV.col + d.dc, nr = AV.row + d.dr;
+  var body = tileOccupiedBy(nc, nr, AV);
+  if (body){                                      // bumped a coworker
+    SND.bump();
+    body.facing = Math.atan2(AV.group.position.x - body.group.position.x,
+                             AV.group.position.z - body.group.position.z);
+    npcSay(body, NPC_LINES[(Math.random() * NPC_LINES.length) | 0]);
+    return;
+  }
+  if (isSolid(nc, nr)) return;
+  spawnPuff(gx(AV.col), 0.08, gz(AV.row), 0xaab3c4, 0.35, 0.4, 1);   // footstep dust
+  spawnPuff(gx(AV.col), 0.06, gz(AV.row), 0x8b93a7, 0.25, 0.35, 0.7);
+  SND.step();
+  startStep(AV, nc, nr);
+}
+
+function onPlayerArrive(){
+  var found = null;
+  Object.keys(ZONES).forEach(function(k){
+    var z = ZONES[k];
+    if (z.tile[0] === AV.col && z.tile[1] === AV.row) found = k;
+  });
+  if (found) openDialogue(found); else closeDialogue();
+  if (heldOrder.length) tryStep(heldOrder[0]);    // chain steps smoothly
+}
+
+var camShake = 0;
+function teleport(key){
+  if (!introDone) return;
+  var z = ZONES[key];
+  AV.moving = false;
+  AV.col = z.tile[0]; AV.row = z.tile[1];
+  AV.group.position.set(gx(AV.col), 0, gz(AV.row));
+  AV.facing = 0; AV.pop = 1;
+  camShake = REDUCED ? 0 : 0.45;
+  SND.teleport();
+  for (var i = 0; i < 5; i++)
+    spawnPuff(gx(AV.col), 0.15 + i * 0.12, gz(AV.row), 0x2bff88, 0.5, 0.45, 0.9);
+  openDialogue(key);
+}
+
+window.addEventListener('keydown', function(e){
+  var dir = KEYMAP[e.code];
+  if (!dir){
+    if (e.code === 'Escape') closeDialogue();
+    return;
+  }
+  e.preventDefault();
+  if (!held[dir]){ held[dir] = true; heldOrder.unshift(dir); }
+});
+window.addEventListener('keyup', function(e){
+  var dir = KEYMAP[e.code];
+  if (!dir) return;
+  held[dir] = false;
+  heldOrder = heldOrder.filter(function(d){ return d !== dir; });
+});
+window.addEventListener('blur', function(){ held = {}; heldOrder = []; });
+
+document.querySelectorAll('.dpad-btn').forEach(function(btn){
+  var dir = btn.dataset.dir;
+  function down(e){ e.preventDefault(); if (!held[dir]){ held[dir] = true; heldOrder.unshift(dir); } }
+  function up(e){ e.preventDefault(); held[dir] = false;
+    heldOrder = heldOrder.filter(function(d){ return d !== dir; }); }
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('pointerleave', up);
+});
+
+/* --------------------------------------------- 12. REACTIVE WORLD SYSTEMS */
+var idleBubbleTimer = 4 + Math.random() * 6;
+
+function updateReactions(dt, elapsed){
+  var ax = AV.group.position.x, az = AV.group.position.z;
+
+  // Desks: nearby monitors go "hot" — LIVE banner + faster, wilder ticks
+  for (var d = 0; d < desks.length; d++){
+    var dk = desks[d];
+    var near = dist2(ax, az, dk.x, dk.z) < 2.7;
+    if (near !== dk.hot){
+      dk.hot = near;
+      dk.charts[0].setHot(near);
+      dk.charts[1].setHot(near);
+    }
+    if (near){
+      dk.hotAccum += dt;
+      if (dk.hotAccum > 0.07){
+        dk.hotAccum = 0;
+        dk.charts[(Math.random() * 2) | 0].tick();
+      }
+    }
+  }
+
+  // Server racks: LEDs ripple outward from the avatar when close by
+  var serverDist = dist2(ax, az, SERVER_CENTER.x, SERVER_CENTER.z);
+  var rippleMode = serverDist < 5;
+  for (var i = 0; i < leds.length; i++){
+    var L = leds[i], on;
+    if (rippleMode){
+      on = Math.sin(elapsed * 8 - dist2(ax, az, L.wx, L.wz) * 3) > 0.2;
+    } else {
+      on = Math.sin(elapsed * L.speed + L.phase) > 0;
+    }
+    L.mesh.material = on ? L.on : ledOff;
+  }
+  if (SND.ready && SND.humGain)                   // hum swells near the racks
+    SND.humGain.gain.value = 0.07 * clamp01(1 - serverDist / 5.5);
+
+  // Ticker clicks when reading the leaderboard up close
+  if (dist2(ax, az, 0, gz(0)) < 3.2 && Math.random() < dt * 4) SND.click();
+
+  // Water cooler: glug + bubbles when someone stops beside it
+  COOLER.cooldown -= dt;
+  if (dist2(ax, az, COOLER.x, COOLER.z) < 1.6 && COOLER.cooldown <= 0 && !AV.moving){
+    COOLER.cooldown = 3;
+    COOLER.active = 1.1;
+    SND.glug();
+  }
+  if (COOLER.active > 0){
+    COOLER.active -= dt;
+    for (var b = 0; b < coolerBubbles.length; b++){
+      var bub = coolerBubbles[b];
+      bub.mesh.visible = true;
+      bub.mesh.position.y = 1.06 + ((elapsed * 0.9 + bub.seed) % 1) * 0.3;
+    }
+  } else {
+    for (var b2 = 0; b2 < coolerBubbles.length; b2++) coolerBubbles[b2].mesh.visible = false;
+  }
+
+  // Coffee machine: steam puffs while a trader hovers nearby
+  if (dist2(ax, az, COFFEE.x, COFFEE.z) < 1.8){
+    COFFEE.steamAccum += dt;
+    if (COFFEE.steamAccum > 0.28){
+      COFFEE.steamAccum = 0;
+      spawnPuff(COFFEE.x, 1.45, COFFEE.z, 0xe9ecf2, 0.55, 0.9, 0.8);
+    }
+  }
+
+  // NPC idle chatter
+  idleBubbleTimer -= dt;
+  if (idleBubbleTimer <= 0){
+    idleBubbleTimer = 6 + Math.random() * 7;
+    var n = npcs[(Math.random() * npcs.length) | 0];
+    if (n.bubble.timer <= 0) npcSay(n, Math.random() < 0.5 ? '...' : '$ $ $');
+  }
+}
+
+/* --------------------------- 13. DIALOGUE / HUD / DAY-NIGHT / INTRO WAVE */
+var dlg      = document.getElementById('dialogue');
+var dlgTag   = document.getElementById('dlg-tag');
+var dlgTitle = document.getElementById('dlg-title');
+var dlgBody  = document.getElementById('dlg-body');
+var dlgLinks = document.getElementById('dlg-links');
+var toast    = document.getElementById('toast');
+var navBtns  = document.querySelectorAll('#nav .nav-btn');
+var currentZone = null, typeTimer = null, toastTimer = null;
+
+function setActiveBtn(key){
+  navBtns.forEach(function(b){ b.classList.toggle('active', b.dataset.zone === key); });
+}
+
+function typeLines(lines){
+  clearInterval(typeTimer);
+  dlgBody.innerHTML = '';
+  var els = lines.map(function(html){
+    var div = document.createElement('div');
+    div.className = 'line';
+    div.dataset.html = html;
+    div.innerHTML = '&nbsp;';
+    dlgBody.appendChild(div);
+    return div;
+  });
+  var li = 0;
+  typeTimer = setInterval(function(){
+    if (li >= els.length){ clearInterval(typeTimer); return; }
+    var el = els[li];
+    var full = el.dataset.html;
+    var shown = el.dataset.n ? +el.dataset.n : 0;
+    var step = 3;
+    while (step-- > 0 && shown < full.length){
+      if (full[shown] === '<'){ shown = full.indexOf('>', shown) + 1; }
+      else if (full[shown] === '&'){ var sc = full.indexOf(';', shown); shown = sc > -1 ? sc + 1 : shown + 1; }
+      else shown++;
+    }
+    el.dataset.n = shown;
+    el.innerHTML = full.slice(0, shown) || '&nbsp;';
+    if (shown >= full.length) li++;
+  }, 14);
+}
+
+function openDialogue(key){
+  if (currentZone === key && dlg.classList.contains('open')) return;
+  currentZone = key;
+  var z = ZONES[key];
+  dlg.dataset.accent = z.accent;
+  dlgTag.textContent = z.tag;
+  dlgTitle.textContent = z.title;
+  dlgLinks.innerHTML = '';
+  z.links.forEach(function(l){
+    var a = document.createElement('a');
+    a.textContent = '[ ' + l[0] + ' ]';
+    a.href = l[1];
+    if (l[1].charAt(0) !== '#' && l[1].indexOf('mailto:') !== 0){ a.target = '_blank'; a.rel = 'noreferrer'; }
+    dlgLinks.appendChild(a);
+  });
+  typeLines(z.lines);
+  dlg.classList.add('open');
+  setActiveBtn(key);
+  SND.open();
+  toast.textContent = '— ' + z.tag + ' · ' + z.title.split('—')[0].trim() + ' —';
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toast.classList.remove('show'); }, 1600);
+}
+
+function closeDialogue(){
+  if (!dlg.classList.contains('open')) return;
+  dlg.classList.remove('open');
+  clearInterval(typeTimer);
+  currentZone = null;
+  setActiveBtn(null);
+  SND.close();
+}
+
+document.getElementById('dlg-close').addEventListener('click', closeDialogue);
+navBtns.forEach(function(b){
+  b.addEventListener('click', function(){ teleport(b.dataset.zone); });
+});
+
+/* ---- sound toggle ---- */
+var soundBtn = document.getElementById('sys-sound');
+soundBtn.addEventListener('click', function(){
+  bootAudio();
+  SND.setMuted(!SND.muted);
+  soundBtn.textContent = SND.muted ? '♪ SND OFF' : '♪ SND ON';
+  soundBtn.setAttribute('aria-pressed', String(!SND.muted));
+});
+
+/* ---- market-hours (day/night) lighting toggle ---- */
+var LIGHT = {
+  day:   { amb: new THREE.Color(0x9fb0cc), ambI: 0.62, sun: new THREE.Color(0xffffff), sunI: 0.95, bg: new THREE.Color(0x07090d) },
+  night: { amb: new THREE.Color(0x33406b), ambI: 0.48, sun: new THREE.Color(0x6f8cff), sunI: 0.28, bg: new THREE.Color(0x030409) }
+};
+var isDay = true, dayMix = 1;                     // 1 = market open, 0 = after hours
+var dayBtn = document.getElementById('sys-day');
+var mktState = document.getElementById('mkt-state');
+dayBtn.addEventListener('click', function(){
+  isDay = !isDay;
+  dayBtn.textContent = isDay ? '☀ MKT OPEN' : '☾ AFTER HRS';
+  mktState.textContent = isDay ? 'MKT OPEN' : 'AFTER HRS';
+  document.body.classList.toggle('night', !isDay);
+  SND.chime();
+});
+function updateLighting(dt){
+  var target = isDay ? 1 : 0;
+  dayMix += (target - dayMix) * Math.min(1, dt * 3);
+  ambient.color.copy(LIGHT.night.amb).lerp(LIGHT.day.amb, dayMix);
+  ambient.intensity = LIGHT.night.ambI + (LIGHT.day.ambI - LIGHT.night.ambI) * dayMix;
+  sun.color.copy(LIGHT.night.sun).lerp(LIGHT.day.sun, dayMix);
+  sun.intensity = LIGHT.night.sunI + (LIGHT.day.sunI - LIGHT.night.sunI) * dayMix;
+  scene.background.copy(LIGHT.night.bg).lerp(LIGHT.day.bg, dayMix);
+}
+
+/* ---- intro: floor rises, walls follow, props pop in a diagonal wave ---- */
+var introT = 0;
+function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
+function easeOutBack(t){ var s = 1.7; return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); }
+
+(function setupIntro(){
+  if (REDUCED){ introDone = true; return; }       // reduced motion: skip straight in
+  introProps.forEach(function(p){
+    var norm = clamp01(((p.obj.position.x + COLS / 2) + (p.obj.position.z + ROWS / 2)) / (COLS + ROWS));
+    p.delay = 0.85 + norm * 0.9;
+    p.obj.scale.setScalar(0.001);
+  });
+  floorMesh.position.y = -9;
+  wallRoot.position.y = -7;
+  AV.group.visible = false;
+  npcs.forEach(function(n){ n.group.visible = false; });
+})();
+
+function updateIntro(dt){
+  introT += dt;
+  var f = clamp01(introT / 0.55);                                   // floor rise
+  floorMesh.position.y = -9 + (easeOutCubic(f)) * (9 - 0.3);
+  var wv = clamp01((introT - 0.3) / 0.6);                           // walls rise
+  wallRoot.position.y = -7 + easeOutCubic(wv) * 7;
+  introProps.forEach(function(p){                                   // prop wave
+    if (introT < p.delay) return;
+    p.t = clamp01(p.t + dt / 0.38);
+    var s = Math.max(0.001, easeOutBack(p.t));
+    p.obj.scale.setScalar(s);
+  });
+  if (introT > 1.95 && !AV.group.visible){ AV.group.visible = true; AV.pop = 1; }
+  npcs.forEach(function(n, i){
+    if (introT > 2.1 + i * 0.15 && !n.group.visible) n.group.visible = true;
+  });
+  if (introT >= 2.45){
+    introDone = true;
+    floorMesh.position.y = -0.3;
+    wallRoot.position.y = 0;
+    introProps.forEach(function(p){ p.obj.scale.setScalar(1); });
+  }
+}
+
+/* ---------------------------------------------- 14. MAIN LOOP & RESIZE */
+function resize(){
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(Math.max(2, Math.floor(w * RES)), Math.max(2, Math.floor(h * RES)), false);
+  var aspect = w / h;
+  var vs = Math.min(22, Math.max(9.8, 10.4 / aspect));
+  camera.left = -vs * aspect; camera.right = vs * aspect;
+  camera.top = vs; camera.bottom = -vs;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+var clock = new THREE.Clock();
+var chartAccum = 0, elapsed = 0;
+var camOff = new THREE.Vector3();
+
+function animate(){
+  requestAnimationFrame(animate);
+  var dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  if (!introDone) updateIntro(dt);
+
+  /* player input + shared motion */
+  if (introDone && !AV.moving && heldOrder.length) tryStep(heldOrder[0]);
+  updateCharMotion(AV, dt);
+  if (AV.pop > 0){
+    AV.pop = Math.max(0, AV.pop - dt * 5);
+    var s = 1 - AV.pop * 0.8;
+    AV.group.scale.set(s, 1 + AV.pop * 0.6, s);
+  } else AV.group.scale.set(1, 1, 1);
+
+  /* NPCs */
+  for (var n = 0; n < npcs.length; n++){
+    if (introDone) updateNPC(npcs[n], dt);
+    updateCharMotion(npcs[n], dt);
+  }
+
+  /* camera micro-dynamics: gentle follow + decaying teleport shake */
+  var wantX = AV.group.position.x * 0.15, wantZ = AV.group.position.z * 0.15;
+  camOff.x += (wantX - camOff.x) * Math.min(1, dt * 2.5);
+  camOff.z += (wantZ - camOff.z) * Math.min(1, dt * 2.5);
+  camShake = Math.max(0, camShake - dt * 2.2);
+  var shx = (Math.random() - 0.5) * camShake * 0.5;
+  var shy = (Math.random() - 0.5) * camShake * 0.5;
+  camera.position.set(CAM_BASE.x + camOff.x + shx, CAM_BASE.y + shy, CAM_BASE.z + camOff.z + shx);
+  camera.lookAt(camOff.x + shx, shy, camOff.z + shx);
+
+  /* ambient systems */
+  ticker.update(dt);
+  chartAccum += dt;
+  if (chartAccum > 0.16){
+    chartAccum = 0;
+    charts[(Math.random() * charts.length) | 0].tick();
+  }
+  for (var p = 0; p < padPulse.length; p++){
+    var pp = padPulse[p], pulse = 0.55 + Math.sin(elapsed * 3 + pp.seed) * 0.35;
+    pp.mat.opacity = pulse;
+    pp.fill.opacity = 0.08 + pulse * 0.12;
+    pp.gem.rotation.y += dt * 2;
+    pp.gem.position.y = 1.1 + Math.sin(elapsed * 2.4 + pp.seed) * 0.12;
+  }
+  updateReactions(dt, elapsed);
+  updatePuffs(dt);
+  updateLighting(dt);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+})();
+</script>
+</body>
+</html>
